@@ -1,0 +1,1816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KinemaCraft Parametric CAD — Convertible Furniture & Motion Workbench</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    :root {
+      --bg-app: #0c0f14;
+      --bg-panel: #131822;
+      --bg-card: #19202e;
+      --bg-input: #0e121a;
+      --border: #263146;
+      --border-hi: #3b4f73;
+      --text: #e6edf7;
+      --text-dim: #8a99b3;
+      --accent: #38bdf8;
+      --accent-2: #f59e0b;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: var(--bg-app);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13px;
+    }
+    .app-shell {
+      display: grid;
+      grid-template-rows: 48px 1fr 44px;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* Top Command Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 12px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+    }
+    .brand-dot {
+      width: 10px; height: 10px; border-radius: 2px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    }
+    .cmd-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 8px;
+      min-width: 180px;
+    }
+    .cmd-wrap:focus-within { border-color: var(--accent); }
+    .cmd-prefix { font-family: var(--mono); color: var(--accent); font-weight: 700; }
+    .cmd-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12.5px;
+      outline: none;
+    }
+    .btn {
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn:hover { background: #212b3d; border-color: var(--border-hi); }
+    .btn-primary {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.5);
+      color: #7dd3fc;
+    }
+    .btn-primary:hover { background: rgba(56, 189, 248, 0.25); }
+    .btn-warn {
+      background: rgba(245, 158, 11, 0.15);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fcd34d;
+    }
+    .btn-sm { padding: 3px 7px; font-size: 11px; }
+    select, input[type="number"], input[type="text"], textarea {
+      background: var(--bg-input);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 7px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    select:focus, input:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    /* Main 3-Column Workspace */
+    .workspace {
+      display: grid;
+      grid-template-columns: 330px 1fr 340px;
+      height: 100%;
+      overflow: hidden;
+    }
+    .pane {
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .pane-right {
+      border-right: none;
+      border-left: 1px solid var(--border);
+    }
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-app);
+    }
+    .tab {
+      flex: 1;
+      padding: 8px 6px;
+      text-align: center;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-dim);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      user-select: none;
+    }
+    .tab.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+      background: var(--bg-panel);
+    }
+    .tab-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: none;
+    }
+    .tab-body.active { display: block; }
+
+    /* Script Editor */
+    .script-editor {
+      width: 100%;
+      height: calc(100% - 92px);
+      min-height: 220px;
+      resize: none;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      padding: 8px;
+      background: var(--bg-input);
+      color: #cfe4ff;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    .script-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+    .console-log {
+      margin-top: 8px;
+      max-height: 76px;
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 11px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    .log-err { color: #f87171; }
+    .log-warn { color: #fbbf24; }
+    .log-ok { color: #4ade80; }
+
+    /* Viewport */
+    .viewport-wrap {
+      position: relative;
+      background: #090c11;
+      overflow: hidden;
+    }
+    #canvas3d { width: 100%; height: 100%; display: block; }
+    .hud-tl {
+      position: absolute;
+      top: 10px; left: 10px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      pointer-events: auto;
+    }
+    .hud-badge {
+      background: rgba(19, 24, 34, 0.88);
+      backdrop-filter: blur(6px);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+    .hud-badge strong { color: var(--text); }
+    .hud-tr {
+      position: absolute;
+      top: 10px; right: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-width: 260px;
+    }
+    .alert-pill {
+      background: rgba(19, 24, 34, 0.92);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--ok);
+      border-radius: 6px;
+      padding: 6px 9px;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+    .alert-pill.warn { border-left-color: var(--warn); }
+    .alert-pill.err { border-left-color: var(--err); }
+
+    /* Cards & Inspector Rows */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 9px;
+      margin-bottom: 9px;
+    }
+    .card-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--text-dim);
+      margin-bottom: 7px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+    .field label {
+      display: block;
+      font-size: 10.5px;
+      color: var(--text-dim);
+      margin-bottom: 2px;
+    }
+    .field input, .field select { width: 100%; }
+    .part-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 8px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      font-size: 12px;
+      margin-bottom: 4px;
+      background: var(--bg-input);
+    }
+    .part-item:hover { border-color: var(--border-hi); }
+    .part-item.selected { border-color: var(--accent); background: rgba(56, 189, 248, 0.1); }
+    .tag {
+      font-family: var(--mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--text-dim);
+    }
+    .gap-item {
+      background: var(--bg-input);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      border-radius: 6px;
+      padding: 7px 8px;
+      margin-bottom: 7px;
+      font-size: 11.5px;
+    }
+    table.bom {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+    }
+    table.bom th, table.bom td {
+      text-align: left;
+      padding: 5px 4px;
+      border-bottom: 1px solid var(--border);
+    }
+    table.bom th { color: var(--text-dim); font-weight: 600; }
+
+    /* Bottom Motion Bar */
+    .motion-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 12px;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .motion-bar input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .stat-chip {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 7, 12, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 460px;
+      max-width: 95vw;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-hi);
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 14px;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <!-- TOP COMMAND BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span>KinemaCraft Parametric</span>
+    </div>
+
+    <select id="presetSelect" title="Load Starter Blueprint">
+      <option value="wall_desk">Blueprint: Wall-Art Folding Desk</option>
+      <option value="sofa_bed">Blueprint: Telescoping Sofa-Bed</option>
+      <option value="pack_closet">Blueprint: Packable Box Closet</option>
+    </select>
+
+    <div class="cmd-wrap">
+      <span class="cmd-prefix">&gt;_</span>
+      <input id="cmdInput" class="cmd-input" type="text" placeholder="Type command: 'add pipe', 'add wood', 'add sheet', 'add hinge', or 'snap gaps'..." />
+      <button class="btn btn-sm btn-primary" id="cmdRunBtn">Exec</button>
+    </div>
+
+    <button class="btn btn-primary" id="openAddModalBtn">+ Add Part</button>
+    <button class="btn" id="exportJsonBtn" title="Export JSON Blueprint">Export JSON</button>
+    <label class="btn" title="Import JSON Blueprint or Material Catalog">
+      Import JSON
+      <input type="file" id="importJsonInput" accept=".json" style="display:none" />
+    </label>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="workspace">
+    <!-- LEFT PANE: DETERMINISTIC SCRIPT & MATERIALS -->
+    <aside class="pane">
+      <div class="tabs" id="leftTabs">
+        <div class="tab active" data-tab="scriptTab">Script DSL</div>
+        <div class="tab" data-tab="partsTab">Parts (<span id="partsCount">0</span>)</div>
+        <div class="tab" data-tab="matTab">Materials</div>
+      </div>
+
+      <!-- Script Tab -->
+      <div class="tab-body active" id="scriptTab">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span style="font-size:11px;color:var(--text-dim);">Deterministic Line Commands (inches &amp; deg)</span>
+          <button class="btn btn-sm" id="insertSampleLineBtn">+ Line</button>
+        </div>
+        <textarea id="scriptEditor" class="script-editor" spellcheck="false"></textarea>
+        <div class="script-actions">
+          <button class="btn btn-sm btn-primary" id="runScriptBtn">Run Script</button>
+          <button class="btn btn-sm" id="syncFromModelBtn">Sync ← Model</button>
+          <button class="btn btn-sm" id="clearScriptBtn">Clear</button>
+        </div>
+        <div class="console-log" id="consoleLog"></div>
+      </div>
+
+      <!-- Parts List Tab -->
+      <div class="tab-body" id="partsTab">
+        <div class="card">
+          <div class="card-title">Assembly Members</div>
+          <div id="partsList"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Kinematics (Hinges / Sliders)</div>
+          <div id="jointsList"></div>
+        </div>
+      </div>
+
+      <!-- Materials Tab -->
+      <div class="tab-body" id="matTab">
+        <div class="card">
+          <div class="card-title">Custom Material Profile</div>
+          <div class="grid-2">
+            <div class="field"><label>Code</label><input id="newMatCode" type="text" placeholder="MS_ALU" /></div>
+            <div class="field"><label>Label</label><input id="newMatName" type="text" placeholder="6061 Aluminum" /></div>
+            <div class="field"><label>Density (kg/m³)</label><input id="newMatDensity" type="number" value="2700" /></div>
+            <div class="field"><label>Modulus E (GPa)</label><input id="newMatE" type="number" value="69" /></div>
+            <div class="field"><label>Yield (MPa)</label><input id="newMatYield" type="number" value="240" /></div>
+            <div class="field">
+              <label>Behavior</label>
+              <select id="newMatBehavior">
+                <option value="rigid">Rigid (Metal/Wood)</option>
+                <option value="foam">Soft Foam (Compressible)</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-sm btn-primary" style="margin-top:8px;width:100%;" id="addMatBtn">+ Add Material to Catalog</button>
+        </div>
+        <div class="card">
+          <div class="card-title">Active Material Catalog</div>
+          <div id="matCatalogList"></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER 3D VIEWPORT -->
+    <main class="viewport-wrap">
+      <canvas id="canvas3d"></canvas>
+      <div class="hud-tl">
+        <div class="hud-badge">Selected: <strong id="hudSelected">None</strong></div>
+        <div class="hud-badge">
+          <label style="cursor:pointer;display:flex;align-items:center;gap:4px;">
+            <input type="checkbox" id="xrayToggle" /> X-Ray Mode
+          </label>
+        </div>
+        <div class="hud-badge">
+          <label style="cursor:pointer;display:flex;align-items:center;gap:4px;">
+            <input type="checkbox" id="showEndpointsToggle" checked /> End Nodes (A/B)
+          </label>
+        </div>
+      </div>
+      <div class="hud-tr" id="viewportAlerts"></div>
+    </main>
+
+    <!-- RIGHT PANE: ENDPOINT PRECISION, GAP INTELLIGENCE & BOM -->
+    <aside class="pane pane-right">
+      <div class="tabs" id="rightTabs">
+        <div class="tab active" data-tab="inspectorTab">Endpoints</div>
+        <div class="tab" data-tab="gapsTab">Gaps &amp; Stress (<span id="gapBadge">0</span>)</div>
+        <div class="tab" data-tab="bomTab">Cut-List</div>
+      </div>
+
+      <!-- Inspector / End-to-End Coordinates -->
+      <div class="tab-body active" id="inspectorTab">
+        <div id="noSelectionMsg" class="card" style="color:var(--text-dim);">
+          Click any part in the 3D viewport or Parts list to inspect and type exact <strong>End A</strong> / <strong>End B</strong> coordinates or hinge angles.
+        </div>
+
+        <div id="partInspector" style="display:none;">
+          <div class="card">
+            <div class="card-title">
+              <span id="inspPartId">PART</span>
+              <button class="btn btn-sm" id="deletePartBtn" style="color:#f87171;">Delete</button>
+            </div>
+            <div class="grid-3" style="margin-bottom:6px;">
+              <div class="field"><label>Material</label><select id="inspMat"></select></div>
+              <div class="field">
+                <label>Section</label>
+                <select id="inspShape">
+                  <option value="square">Square Pipe</option>
+                  <option value="rect">Rect Pipe</option>
+                  <option value="round">Round Tube</option>
+                  <option value="sheet">Sheet / Board</option>
+                </select>
+              </div>
+              <div class="field"><label>Length (in)</label><input id="inspLen" type="number" step="0.5" min="1" /></div>
+            </div>
+            <div class="grid-3">
+              <div class="field"><label>W / OD (in)</label><input id="inspW" type="number" step="0.1" min="0.2" /></div>
+              <div class="field"><label>H (in)</label><input id="inspH" type="number" step="0.1" min="0.2" /></div>
+              <div class="field"><label>Wall / Thick (in)</label><input id="inspT" type="number" step="0.02" min="0.02" /></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">End A (Start) — Exact (X, Y, Z) in</div>
+            <div class="grid-3">
+              <div class="field"><label>X (in)</label><input id="endAX" type="number" step="0.5" /></div>
+              <div class="field"><label>Y (in)</label><input id="endAY" type="number" step="0.5" /></div>
+              <div class="field"><label>Z (in)</label><input id="endAZ" type="number" step="0.5" /></div>
+            </div>
+            <button class="btn btn-sm" style="margin-top:6px;width:100%;" id="applyEndABtn">Set End A (Shifts Part)</button>
+          </div>
+
+          <div class="card">
+            <div class="card-title">End B (Far End) — Aim / Stretch To</div>
+            <div class="grid-3">
+              <div class="field"><label>X (in)</label><input id="endBX" type="number" step="0.5" /></div>
+              <div class="field"><label>Y (in)</label><input id="endBY" type="number" step="0.5" /></div>
+              <div class="field"><label>Z (in)</label><input id="endBZ" type="number" step="0.5" /></div>
+            </div>
+            <div class="grid-2" style="margin-top:6px;">
+              <button class="btn btn-sm btn-primary" id="stretchToEndBBtn">Stretch Len to End B</button>
+              <button class="btn btn-sm" id="aimRotToEndBBtn">Rotate Axis to End B</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Orientation &amp; Joint</div>
+            <div class="grid-3">
+              <div class="field"><label>Rot X°</label><input id="rotX" type="number" step="5" /></div>
+              <div class="field"><label>Rot Y°</label><input id="rotY" type="number" step="5" /></div>
+              <div class="field"><label>Rot Z°</label><input id="rotZ" type="number" step="5" /></div>
+            </div>
+            <div class="field" style="margin-top:6px;">
+              <label>Joint Link (Hinge / Linear Slide)</label>
+              <select id="inspJoint"></select>
+            </div>
+            <div class="grid-2" style="margin-top:6px;">
+              <div class="field"><label>Folded State (0%)</label><input id="jointClosed" type="number" step="5" /></div>
+              <div class="field"><label>Deployed State (100%)</label><input id="jointOpen" type="number" step="5" /></div>
+            </div>
+            <button class="btn btn-sm btn-primary" style="margin-top:8px;width:100%;" id="applyInspectorBtn">Apply Changes</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Gaps, Collision & Deflection Tab -->
+      <div class="tab-body" id="gapsTab">
+        <div class="card">
+          <div class="card-title">
+            <span>Detected Endpoint Gaps</span>
+            <button class="btn btn-sm btn-warn" id="autoFixAllGapsBtn">Auto-Fix All</button>
+          </div>
+          <div id="gapsContainer" style="color:var(--text-dim);font-size:11.5px;">No gaps within snap threshold (0.1" – 3.0").</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Collision &amp; Compression Status</div>
+          <div id="collisionContainer" style="font-size:11.5px;">Checking intersections...</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Beam Deflection &amp; Breakage Check</div>
+          <div id="stressContainer" style="font-size:11.5px;">Checking spans...</div>
+        </div>
+      </div>
+
+      <!-- Cut-List / BOM Tab -->
+      <div class="tab-body" id="bomTab">
+        <div class="card">
+          <div class="card-title">
+            <span>Fabrication Cut-List</span>
+            <button class="btn btn-sm" id="copyBomBtn">Copy</button>
+          </div>
+          <table class="bom">
+            <thead>
+              <tr><th>Part / Spec</th><th>Len</th><th>Qty</th><th>Wt</th></tr>
+            </thead>
+            <tbody id="bomBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- BOTTOM MOTION & LOAD SIMULATION BAR -->
+  <footer class="motion-bar">
+    <button class="btn btn-sm" id="playBtn">▶ Play</button>
+    <span style="color:var(--text-dim);">Folded (0%)</span>
+    <input type="range" id="motionSlider" min="0" max="100" value="0" />
+    <span style="color:var(--text-dim);">Open (100%)</span>
+    <span class="stat-chip" id="motionPctLabel">0%</span>
+    <label style="display:flex;align-items:center;gap:4px;color:var(--text-dim);">
+      Load:
+      <input type="range" id="loadSlider" min="0" max="200" value="80" style="width:76px;" />
+    </label>
+    <span class="stat-chip" id="loadLabel">80 kg</span>
+    <span class="stat-chip" id="totalWeightLabel">0.0 kg</span>
+  </footer>
+</div>
+
+<!-- GUIDED ADD PART MODAL -->
+<div class="modal-backdrop" id="addModal">
+  <div class="modal">
+    <div class="modal-header">
+      <span id="modalTitle">Add Structural Member</span>
+      <button class="btn btn-sm" id="closeModalBtn">✕</button>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label>Part ID</label>
+        <input id="mId" type="text" value="member_1" />
+      </div>
+      <div class="field">
+        <label>Material</label>
+        <select id="mMat"></select>
+      </div>
+      <div class="field">
+        <label>Cross-Section</label>
+        <select id="mShape">
+          <option value="square">Square Pipe (Hollow)</option>
+          <option value="rect">Rectangular Tube (Hollow)</option>
+          <option value="round">Round Pipe (Hollow)</option>
+          <option value="sheet">Sheet / Board (Solid)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Length (inches)</label>
+        <input id="mLen" type="number" step="0.5" value="36" />
+      </div>
+      <div class="field">
+        <label>Width / Outer Dia (in)</label>
+        <input id="mW" type="number" step="0.1" value="1.5" />
+      </div>
+      <div class="field">
+        <label>Height / Depth (in)</label>
+        <input id="mH" type="number" step="0.1" value="1.5" />
+      </div>
+      <div class="field">
+        <label>Wall / Board Thickness (in)</label>
+        <input id="mT" type="number" step="0.02" value="0.065" />
+      </div>
+      <div class="field">
+        <label>Motion Mechanism</label>
+        <select id="mJointType">
+          <option value="fixed">Fixed Frame</option>
+          <option value="hinge">Hinge Pivot (deg)</option>
+          <option value="slide">Linear Slide (in)</option>
+        </select>
+      </div>
+    </div>
+
+    <div style="margin-top:8px;font-size:11px;color:var(--text-dim);">Start Coordinate (End A, inches):</div>
+    <div class="grid-3" style="margin-top:4px;">
+      <div class="field"><label>Start X</label><input id="mX" type="number" step="0.5" value="0" /></div>
+      <div class="field"><label>Start Y</label><input id="mY" type="number" step="0.5" value="0" /></div>
+      <div class="field"><label>Start Z</label><input id="mZ" type="number" step="0.5" value="0" /></div>
+    </div>
+
+    <div style="margin-top:8px;font-size:11px;color:var(--text-dim);">Orientation Angles (deg) &amp; Motion Range:</div>
+    <div class="grid-3" style="margin-top:4px;">
+      <div class="field"><label>Rot X°</label><input id="mRx" type="number" step="5" value="0" /></div>
+      <div class="field"><label>Rot Y°</label><input id="mRy" type="number" step="5" value="0" /></div>
+      <div class="field"><label>Rot Z°</label><input id="mRz" type="number" step="5" value="0" /></div>
+    </div>
+
+    <div id="mJointFields" class="grid-2" style="margin-top:6px;display:none;">
+      <div class="field"><label>Folded Value (0%)</label><input id="mClosed" type="number" step="5" value="0" /></div>
+      <div class="field"><label>Open Value (100%)</label><input id="mOpen" type="number" step="5" value="90" /></div>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn" id="cancelModalBtn">Cancel</button>
+      <button class="btn btn-primary" id="confirmAddModalBtn">Add to Model &amp; Script</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  // ---------------- MATERIAL CATALOG ----------------
+  // density kg/m3, E in GPa, yieldMPa, behavior ('rigid' | 'foam'), color hex
+  const DEFAULT_MATERIALS = {
+    MS_SQ_16G: {
+      name: "MS Steel 16G (1.6mm)",
+      density: 7850,
+      E: 200,
+      yieldMPa: 250,
+      behavior: "rigid",
+      color: 0x64748b
+    },
+    MS_SQ_18G: {
+      name: "MS Steel 18G (1.2mm)",
+      density: 7850,
+      E: 200,
+      yieldMPa: 250,
+      behavior: "rigid",
+      color: 0x7c8ea6
+    },
+    WOOD_BATTEN: {
+      name: "Kiln Wood Batten (Pine/Kikar)",
+      density: 620,
+      E: 11.5,
+      yieldMPa: 42,
+      behavior: "rigid",
+      color: 0xc28e5c
+    },
+    PLY_18MM: {
+      name: "Commercial Plywood (18mm)",
+      density: 650,
+      E: 8.5,
+      yieldMPa: 30,
+      behavior: "rigid",
+      color: 0xd9a76a
+    },
+    MDF_12MM: {
+      name: "MDF Board (12mm)",
+      density: 740,
+      E: 3.5,
+      yieldMPa: 18,
+      behavior: "rigid",
+      color: 0xa88b67
+    },
+    HD_FOAM: {
+      name: "High-Density Foam (40D)",
+      density: 40,
+      E: 0.0005,
+      yieldMPa: 0.25,
+      behavior: "foam",
+      color: 0x38bdf8
+    }
+  };
+
+  const PRESETS = {
+    wall_desk: `# Wall-Art Folding Desk (MS Frame + Plywood Art Board + Folding Leg)
+# Syntax: PART <id> MAT <code> SHAPE <square|rect|round|sheet> LEN <in> W <in> H <in> T <in> AT <x,y,z> ROT <rx,ry,rz> [HINGE <closed> <open> | SLIDE <closed> <open>]
+PART wall_cleat MAT MS_SQ_16G SHAPE rect LEN 42 W 1.5 H 1.0 T 0.065 AT 0,42,0 ROT 0,0,0
+PART art_panel MAT PLY_18MM SHAPE sheet LEN 24 W 40 H 0.75 T 0.75 AT 0,41.25,0 ROT 0,0,0 HINGE 90 0
+PART leg_left MAT MS_SQ_18G SHAPE square LEN 28 W 1.0 H 1.0 T 0.048 AT 2,41,2 ROT 0,0,0 HINGE 90 0
+PART leg_right MAT MS_SQ_18G SHAPE square LEN 28 W 1.0 H 1.0 T 0.048 AT 2,41,38 ROT 0,0,0 HINGE 90 0
+PART brace_bar MAT WOOD_BATTEN SHAPE rect LEN 36 W 1.5 H 1.0 T 1.0 AT 22,40.25,2 ROT 0,0,0 HINGE 90 0`,
+
+    sofa_bed: `# Telescoping Sofa-Bed (MS Steel Frame + Wood Battens + HD Foam Cushions)
+PART base_rear MAT MS_SQ_16G SHAPE rect LEN 72 W 2.0 H 1.5 T 0.065 AT 0,0,0 ROT 0,90,0
+PART base_front_rail MAT MS_SQ_16G SHAPE rect LEN 72 W 2.0 H 1.5 T 0.065 AT 0,0,28 ROT 0,90,0
+PART slide_deck MAT MS_SQ_18G SHAPE rect LEN 70 W 1.5 H 1.5 T 0.048 AT 1,1.5,2 ROT 0,90,0 SLIDE 0 26
+PART slat_1 MAT WOOD_BATTEN SHAPE rect LEN 26 W 2.5 H 0.75 T 0.75 AT 8,3.0,2 ROT 0,0,0 SLIDE 0 26
+PART slat_2 MAT WOOD_BATTEN SHAPE rect LEN 26 W 2.5 H 0.75 T 0.75 AT 24,3.0,2 ROT 0,0,0 SLIDE 0 26
+PART slat_3 MAT WOOD_BATTEN SHAPE rect LEN 26 W 2.5 H 0.75 T 0.75 AT 40,3.0,2 ROT 0,0,0 SLIDE 0 26
+PART slat_4 MAT WOOD_BATTEN SHAPE rect LEN 26 W 2.5 H 0.75 T 0.75 AT 56,3.0,2 ROT 0,0,0 SLIDE 0 26
+PART seat_foam MAT HD_FOAM SHAPE sheet LEN 26 W 68 H 4.5 T 4.5 AT 2,3.75,2 ROT 0,0,0 SLIDE 0 26
+PART back_foam MAT HD_FOAM SHAPE sheet LEN 16 W 68 H 4.0 T 4.0 AT 2,12.0,0 ROT 78,0,0 HINGE 0 78`,
+
+    pack_closet: `# Packable Box Closet (Collapsible MS Corner Posts + MDF/Ply Panels)
+PART base_tray MAT PLY_18MM SHAPE sheet LEN 36 W 24 H 0.75 T 0.75 AT 0,0,0 ROT 0,0,0
+PART post_fl MAT MS_SQ_18G SHAPE square LEN 54 W 1.0 H 1.0 T 0.048 AT 1,0.75,1 ROT 0,0,0
+PART post_fr MAT MS_SQ_18G SHAPE square LEN 54 W 1.0 H 1.0 T 0.048 AT 1,0.75,22 ROT 0,0,0
+PART post_rl MAT MS_SQ_18G SHAPE square LEN 54 W 1.0 H 1.0 T 0.048 AT 34,0.75,1 ROT 0,0,0
+PART post_rr MAT MS_SQ_18G SHAPE square LEN 54 W 1.0 H 1.0 T 0.048 AT 34,0.75,22 ROT 0,0,0
+PART shelf_mid MAT MDF_12MM SHAPE sheet LEN 32 W 20 H 0.5 T 0.5 AT 2,28,2 ROT 0,0,0 HINGE 85 0
+PART top_lid MAT PLY_18MM SHAPE sheet LEN 36 W 24 H 0.75 T 0.75 AT 0,54.75,0 ROT 0,0,0 HINGE -88 0`
+  };
+
+  // ---------------- STATE ----------------
+  let materials = JSON.parse(JSON.stringify(DEFAULT_MATERIALS));
+  let parts = [];
+  let selectedPartId = null;
+  let motionT = 0; // 0..1
+  let loadKg = 80;
+  let isPlaying = false;
+  let lastGaps = [];
+
+  // ---------------- THREE.JS SETUP ----------------
+  const canvas = document.getElementById("canvas3d");
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x090c11);
+
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
+  camera.position.set(78, 62, 86);
+
+  const controls = new THREE.OrbitControls(camera, canvas);
+  controls.target.set(24, 18, 12);
+  controls.enableDamping = true;
+
+  scene.add(new THREE.AmbientLight(0xdbeafe, 0.65));
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.95);
+  dirLight.position.set(60, 110, 75);
+  dirLight.castShadow = true;
+  scene.add(dirLight);
+  const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.35);
+  rimLight.position.set(-50, 40, -50);
+  scene.add(rimLight);
+
+  // Grid & Axes (1 unit = 1 inch)
+  const grid = new THREE.GridHelper(160, 32, 0x263146, 0x161d2b);
+  scene.add(grid);
+  const axesHelper = new THREE.AxesHelper(14);
+  scene.add(axesHelper);
+
+  const assemblyGroup = new THREE.Group();
+  const overlayGroup = new THREE.Group();
+  scene.add(assemblyGroup);
+  scene.add(overlayGroup);
+
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+
+  // ---------------- SCRIPT PARSER & SERIALIZER ----------------
+  function logMsg(msg, type = "ok") {
+    const el = document.getElementById("consoleLog");
+    const line = document.createElement("div");
+    line.className = type === "err" ? "log-err" : type === "warn" ? "log-warn" : "log-ok";
+    line.textContent = msg;
+    el.appendChild(line);
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function parseScript(text) {
+    const parsed = [];
+    const lines = text.split(/\r?\n/);
+    let lineNo = 0;
+    for (const raw of lines) {
+      lineNo++;
+      const line = raw.trim();
+      if (!line || line.startsWith("#") || line.startsWith("//")) continue;
+      // Format: PART <id> MAT <code> SHAPE <shape> LEN <len> W <w> H <h> T <t> AT <x,y,z> ROT <rx,ry,rz> [HINGE c o | SLIDE c o]
+      const tokens = line.split(/\s+/);
+      if (tokens[0].toUpperCase() !== "PART" || tokens.length < 4) {
+        logMsg(`Line ${lineNo}: Unrecognized syntax "${line}"`, "err");
+        continue;
+      }
+      const p = {
+        id: tokens[1],
+        mat: "MS_SQ_16G",
+        shape: "square",
+        len: 24,
+        w: 1.5,
+        h: 1.5,
+        t: 0.065,
+        x: 0, y: 0, z: 0,
+        rx: 0, ry: 0, rz: 0,
+        joint: { type: "fixed", closed: 0, open: 0 }
+      };
+      for (let i = 2; i < tokens.length; i++) {
+        const key = tokens[i].toUpperCase();
+        const val = tokens[i + 1];
+        if (!val) break;
+        if (key === "MAT") { p.mat = val; i++; }
+        else if (key === "SHAPE") { p.shape = val.toLowerCase(); i++; }
+        else if (key === "LEN") { p.len = parseFloat(val) || 24; i++; }
+        else if (key === "W") { p.w = parseFloat(val) || 1.5; i++; }
+        else if (key === "H") { p.h = parseFloat(val) || 1.5; i++; }
+        else if (key === "T") { p.t = parseFloat(val) || 0.065; i++; }
+        else if (key === "AT") {
+          const [x, y, z] = val.split(",").map(Number);
+          p.x = x || 0; p.y = y || 0; p.z = z || 0;
+          i++;
+        } else if (key === "ROT") {
+          const [rx, ry, rz] = val.split(",").map(Number);
+          p.rx = rx || 0; p.ry = ry || 0; p.rz = rz || 0;
+          i++;
+        } else if (key === "HINGE" || key === "SLIDE") {
+          const c = parseFloat(val) || 0;
+          const o = parseFloat(tokens[i + 2]) || 0;
+          p.joint = { type: key.toLowerCase(), closed: c, open: o };
+          i += 2;
+        }
+      }
+      if (!materials[p.mat]) {
+        logMsg(`Line ${lineNo}: Unknown material "${p.mat}", defaulting to MS_SQ_16G`, "warn");
+        p.mat = "MS_SQ_16G";
+      }
+      parsed.push(p);
+    }
+    return parsed;
+  }
+
+  function serializeToScript(partList) {
+    const header = "# KinemaCraft Parametric Script (1 unit = 1 inch, angles in degrees)\n";
+    const body = partList.map(p => {
+      let base = `PART ${p.id} MAT ${p.mat} SHAPE ${p.shape} LEN ${round2(p.len)} W ${round2(p.w)} H ${round2(p.h)} T ${round3(p.t)} AT ${round2(p.x)},${round2(p.y)},${round2(p.z)} ROT ${round1(p.rx)},${round1(p.ry)},${round1(p.rz)}`;
+      if (p.joint && p.joint.type === "hinge") {
+        base += ` HINGE ${round1(p.joint.closed)} ${round1(p.joint.open)}`;
+      } else if (p.joint && p.joint.type === "slide") {
+        base += ` SLIDE ${round2(p.joint.closed)} ${round2(p.joint.open)}`;
+      }
+      return base;
+    }).join("\n");
+    return header + body;
+  }
+
+  function round1(n) { return Math.round(n * 10) / 10; }
+  function round2(n) { return Math.round(n * 100) / 100; }
+  function round3(n) { return Math.round(n * 1000) / 1000; }
+
+  // ---------------- GEOMETRY & KINEMATICS ----------------
+  // Local convention: part extends along +X from 0 to p.len, with cross section in Y-Z centered around local X axis.
+  function createPartGeometry(p) {
+    const L = Math.max(0.5, p.len);
+    const W = Math.max(0.2, p.w);
+    const H = Math.max(0.2, p.h);
+    const T = Math.min(Math.min(W, H) * 0.45, Math.max(0.02, p.t));
+
+    if (p.shape === "sheet") {
+      // Sheet spans L along +X, W along Z, H (thickness) along Y
+      const geo = new THREE.BoxGeometry(L, H, W);
+      geo.translate(L / 2, 0, 0);
+      return geo;
+    }
+    if (p.shape === "round") {
+      // Cylinder along +X
+      const rOuter = W / 2;
+      const geo = new THREE.CylinderGeometry(rOuter, rOuter, L, 20);
+      geo.rotateZ(-Math.PI / 2);
+      geo.translate(L / 2, 0, 0);
+      return geo;
+    }
+    // Hollow rectangular/square tube along +X: build 4 walls around center
+    const group = new THREE.BufferGeometry();
+    const partsGeos = [];
+    // Top & bottom walls (along X, width W, thickness T)
+    const top = new THREE.BoxGeometry(L, T, W);
+    top.translate(L / 2, H / 2 - T / 2, 0);
+    const bot = new THREE.BoxGeometry(L, T, W);
+    bot.translate(L / 2, -H / 2 + T / 2, 0);
+    // Left & right side walls (along X, height H - 2T, thickness T)
+    const innerH = Math.max(0.05, H - 2 * T);
+    const left = new THREE.BoxGeometry(L, innerH, T);
+    left.translate(L / 2, 0, W / 2 - T / 2);
+    const right = new THREE.BoxGeometry(L, innerH, T);
+    right.translate(L / 2, 0, -W / 2 + T / 2);
+
+    // Merge non-indexed geometries cleanly
+    const geoms = [top, bot, left, right].map(g => g.toNonIndexed());
+    let totalVerts = 0;
+    geoms.forEach(g => { totalVerts += g.attributes.position.count; });
+    const pos = new Float32Array(totalVerts * 3);
+    const norm = new Float32Array(totalVerts * 3);
+    let offset = 0;
+    geoms.forEach(g => {
+      pos.set(g.attributes.position.array, offset * 3);
+      norm.set(g.attributes.normal.array, offset * 3);
+      offset += g.attributes.position.count;
+    });
+    group.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    group.setAttribute("normal", new THREE.BufferAttribute(norm, 3));
+    return group;
+  }
+
+  function computePartTransform(p, tNorm) {
+    const basePos = new THREE.Vector3(p.x, p.y, p.z);
+    const baseEuler = new THREE.Euler(
+      THREE.MathUtils.degToRad(p.rx),
+      THREE.MathUtils.degToRad(p.ry),
+      THREE.MathUtils.degToRad(p.rz),
+      "XYZ"
+    );
+    const mat = new THREE.Matrix4().compose(
+      basePos,
+      new THREE.Quaternion().setFromEuler(baseEuler),
+      new THREE.Vector3(1, 1, 1)
+    );
+
+    if (p.joint && p.joint.type === "hinge") {
+      const angleDeg = THREE.MathUtils.lerp(p.joint.closed, p.joint.open, tNorm);
+      // Pivot around End A (local origin) along Z axis
+      const hingeQuat = new THREE.Quaternion().setFromAxisAngle(
+        new THREE.Vector3(0, 0, 1),
+        THREE.MathUtils.degToRad(angleDeg)
+      );
+      const hingeMat = new THREE.Matrix4().makeRotationFromQuaternion(hingeQuat);
+      mat.multiply(hingeMat);
+    } else if (p.joint && p.joint.type === "slide") {
+      const dist = THREE.MathUtils.lerp(p.joint.closed, p.joint.open, tNorm);
+      // Slide along local +X axis
+      const slideMat = new THREE.Matrix4().makeTranslation(dist, 0, 0);
+      mat.multiply(slideMat);
+    }
+
+    const endA = new THREE.Vector3(0, 0, 0).applyMatrix4(mat);
+    const endB = new THREE.Vector3(p.len, 0, 0).applyMatrix4(mat);
+    const center = new THREE.Vector3(p.len / 2, 0, 0).applyMatrix4(mat);
+    return { matrix: mat, endA, endB, center };
+  }
+
+  function computePartWeightKg(p) {
+    const m = materials[p.mat] || DEFAULT_MATERIALS.MS_SQ_16G;
+    const lenM = p.len * 0.0254;
+    const wM = p.w * 0.0254;
+    const hM = p.h * 0.0254;
+    const tM = p.t * 0.0254;
+    let areaM2 = 0;
+    if (p.shape === "sheet") {
+      areaM2 = wM * hM;
+    } else if (p.shape === "round") {
+      const rOut = wM / 2;
+      const rIn = Math.max(0, rOut - tM);
+      areaM2 = Math.PI * (rOut * rOut - rIn * rIn);
+    } else {
+      const outerA = wM * hM;
+      const innerW = Math.max(0, wM - 2 * tM);
+      const innerH = Math.max(0, hM - 2 * tM);
+      areaM2 = Math.max(0, outerA - innerW * innerH);
+    }
+    return areaM2 * lenM * m.density;
+  }
+
+  function computeSecondMomentM4(p) {
+    // Moment of inertia I about bending axis in m^4
+    const wM = p.w * 0.0254;
+    const hM = p.h * 0.0254;
+    const tM = p.t * 0.0254;
+    if (p.shape === "sheet") {
+      // width along Z (wM), thickness along Y (hM)
+      return (wM * Math.pow(hM, 3)) / 12;
+    }
+    if (p.shape === "round") {
+      const rOut = wM / 2;
+      const rIn = Math.max(0, rOut - tM);
+      return (Math.PI / 4) * (Math.pow(rOut, 4) - Math.pow(rIn, 4));
+    }
+    const outerI = (wM * Math.pow(hM, 3)) / 12;
+    const innerW = Math.max(0, wM - 2 * tM);
+    const innerH = Math.max(0, hM - 2 * tM);
+    const innerI = (innerW * Math.pow(innerH, 3)) / 12;
+    return Math.max(1e-11, outerI - innerI);
+  }
+
+  // ---------------- GAP, COLLISION & STRESS ANALYSIS ----------------
+  function analyzeAssembly(transforms) {
+    // 1. Endpoint Gaps (0.05" to 3.5" between an endpoint of A and any point/endpoint of B)
+    const gaps = [];
+    for (let i = 0; i < parts.length; i++) {
+      for (let j = i + 1; j < parts.length; j++) {
+        const pa = parts[i], pb = parts[j];
+        const ta = transforms[pa.id], tb = transforms[pb.id];
+        if (!ta || !tb) continue;
+        const pairs = [
+          { label: `${pa.id}.EndB → ${pb.id}.EndA`, p1: ta.endB, p2: tb.endA, partToStretch: pa, targetPt: tb.endA, stretchEnd: "B" },
+          { label: `${pa.id}.EndA → ${pb.id}.EndA`, p1: ta.endA, p2: tb.endA, partToStretch: pa, targetPt: tb.endA, stretchEnd: "A" },
+          { label: `${pa.id}.EndB → ${pb.id}.EndB`, p1: ta.endB, p2: tb.endB, partToStretch: pa, targetPt: tb.endB, stretchEnd: "B" }
+        ];
+        for (const pr of pairs) {
+          const d = pr.p1.distanceTo(pr.p2);
+          if (d >= 0.08 && d <= 3.5) {
+            gaps.push({
+              id: `${pa.id}_${pb.id}_${pr.stretchEnd}`,
+              label: pr.label,
+              dist: d,
+              partId: pr.partToStretch.id,
+              targetPt: pr.targetPt.clone(),
+              stretchEnd: pr.stretchEnd
+            });
+          }
+        }
+      }
+    }
+
+    // 2. Collision vs Soft Foam Compression (bounding box / sphere check)
+    const collisions = [];
+    for (let i = 0; i < parts.length; i++) {
+      for (let j = i + 1; j < parts.length; j++) {
+        const a = parts[i], b = parts[j];
+        const ta = transforms[a.id], tb = transforms[b.id];
+        if (!ta || !tb) continue;
+        // Skip adjacent hinge/slide parent-like pairs at joint origin
+        if (ta.endA.distanceTo(tb.endA) < 1.2 || ta.endA.distanceTo(tb.endB) < 1.2) continue;
+
+        const boxA = new THREE.Box3().setFromObject(a._mesh);
+        const boxB = new THREE.Box3().setFromObject(b._mesh);
+        if (boxA.intersectsBox(boxB)) {
+          const inter = boxA.clone().intersect(boxB);
+          const size = new THREE.Vector3();
+          inter.getSize(size);
+          const minDim = Math.min(size.x, size.y, size.z);
+          if (minDim > 0.25) {
+            const matA = materials[a.mat], matB = materials[b.mat];
+            const isFoam = (matA && matA.behavior === "foam") || (matB && matB.behavior === "foam");
+            collisions.push({
+              type: isFoam ? "soft" : "hard",
+              msg: isFoam
+                ? `Foam compression (${round2(minDim)}") between ${a.id} & ${b.id}`
+                : `Hard clash (${round2(minDim)}") between ${a.id} & ${b.id}`
+            });
+          }
+        }
+      }
+    }
+
+    // 3. Deflection & Stress on horizontal/span parts under loadKg
+    const stresses = [];
+    const perPartLoadN = ((loadKg * 9.81) / Math.max(1, parts.length));
+    for (const p of parts) {
+      if (p.len < 12) continue;
+      const mat = materials[p.mat] || DEFAULT_MATERIALS.MS_SQ_16G;
+      if (mat.behavior === "foam") continue;
+      const L = p.len * 0.0254;
+      const E = mat.E * 1e9;
+      const I = computeSecondMomentM4(p);
+      // Simply supported center load approximation: delta = F * L^3 / (48 * E * I)
+      const deflM = (perPartLoadN * Math.pow(L, 3)) / (48 * E * I);
+      const deflIn = deflM / 0.0254;
+      const maxAllowIn = Math.max(0.15, p.len / 240);
+      if (deflIn > maxAllowIn) {
+        stresses.push({
+          level: deflIn > maxAllowIn * 2.5 ? "err" : "warn",
+          msg: `${p.id} (${mat.name}): ~${round2(deflIn)}" sag under ${round1(perPartLoadN / 9.81)} kg share (limit ${round2(maxAllowIn)}")`
+        });
+      }
+    }
+
+    return { gaps, collisions, stresses };
+  }
+
+  // ---------------- SCENE RENDERING & UI SYNC ----------------
+  function rebuildMeshes() {
+    while (assemblyGroup.children.length > 0) {
+      assemblyGroup.remove(assemblyGroup.children[0]);
+    }
+    const xray = document.getElementById("xrayToggle").checked;
+
+    for (const p of parts) {
+      const m = materials[p.mat] || DEFAULT_MATERIALS.MS_SQ_16G;
+      const geo = createPartGeometry(p);
+      const isSel = p.id === selectedPartId;
+      const mat = new THREE.MeshStandardMaterial({
+        color: isSel ? 0x38bdf8 : m.color,
+        roughness: m.behavior === "foam" ? 0.85 : 0.42,
+        metalness: p.mat.startsWith("MS_") ? 0.72 : 0.08,
+        transparent: xray || m.behavior === "foam",
+        opacity: xray ? 0.35 : (m.behavior === "foam" ? 0.68 : 1.0)
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = !xray;
+      mesh.receiveShadow = true;
+      mesh.userData.partId = p.id;
+      mesh.matrixAutoUpdate = false;
+      p._mesh = mesh;
+      assemblyGroup.add(mesh);
+    }
+    updateMotionAndChecks();
+  }
+
+  function updateMotionAndChecks() {
+    while (overlayGroup.children.length > 0) {
+      overlayGroup.remove(overlayGroup.children[0]);
+    }
+
+    const transforms = {};
+    let totalWeight = 0;
+
+    for (const p of parts) {
+      totalWeight += computePartWeightKg(p);
+      const tr = computePartTransform(p, motionT);
+      transforms[p.id] = tr;
+      if (p._mesh) {
+        p._mesh.matrix.copy(tr.matrix);
+      }
+    }
+
+    // Draw End A (green) and End B (amber) markers
+    if (document.getElementById("showEndpointsToggle").checked) {
+      const sphereGeoA = new THREE.SphereGeometry(0.45, 10, 10);
+      const matA = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+      const sphereGeoB = new THREE.SphereGeometry(0.45, 10, 10);
+      const matB = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+
+      for (const p of parts) {
+        const tr = transforms[p.id];
+        const mA = new THREE.Mesh(sphereGeoA, matA);
+        mA.position.copy(tr.endA);
+        overlayGroup.add(mA);
+
+        const mB = new THREE.Mesh(sphereGeoB, matB);
+        mB.position.copy(tr.endB);
+        overlayGroup.add(mB);
+      }
+    }
+
+    const analysis = analyzeAssembly(transforms);
+    lastGaps = analysis.gaps;
+
+    // Draw gap lines in 3D
+    const lineMat = new THREE.LineBasicMaterial({ color: 0xf59e0b });
+    for (const g of analysis.gaps) {
+      const pa = parts.find(x => x.id === g.partId);
+      if (!pa) continue;
+      const tr = transforms[pa.id];
+      const startPt = g.stretchEnd === "B" ? tr.endB : tr.endA;
+      const pts = [startPt, g.targetPt];
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      overlayGroup.add(new THREE.Line(lineGeo, lineMat));
+    }
+
+    // Update HUD & Alerts
+    document.getElementById("totalWeightLabel").textContent = `${totalWeight.toFixed(1)} kg`;
+    document.getElementById("gapBadge").textContent = analysis.gaps.length + analysis.collisions.filter(c => c.type === "hard").length;
+
+    const alertsEl = document.getElementById("viewportAlerts");
+    alertsEl.innerHTML = "";
+    analysis.collisions.forEach(c => {
+      const div = document.createElement("div");
+      div.className = `alert-pill ${c.type === "hard" ? "err" : "warn"}`;
+      div.textContent = c.msg;
+      alertsEl.appendChild(div);
+    });
+    analysis.stresses.forEach(s => {
+      const div = document.createElement("div");
+      div.className = `alert-pill ${s.level}`;
+      div.textContent = s.msg;
+      alertsEl.appendChild(div);
+    });
+    if (analysis.gaps.length > 0) {
+      const div = document.createElement("div");
+      div.className = "alert-pill warn";
+      div.textContent = `${analysis.gaps.length} joint gap(s) detected — open Gaps & Stress tab to snap.`;
+      alertsEl.appendChild(div);
+    }
+
+    renderGapsAndStressTab(analysis);
+    renderBomTab();
+    if (selectedPartId) {
+      syncInspectorValues(transforms[selectedPartId]);
+    }
+  }
+
+  function renderGapsAndStressTab(analysis) {
+    const gEl = document.getElementById("gapsContainer");
+    if (analysis.gaps.length === 0) {
+      gEl.innerHTML = `<div style="color:var(--text-dim);">No endpoint gaps in range (0.08" – 3.5").</div>`;
+    } else {
+      gEl.innerHTML = "";
+      analysis.gaps.forEach((g, idx) => {
+        const div = document.createElement("div");
+        div.className = "gap-item";
+        div.innerHTML = `
+          <div><strong>${g.label}</strong></div>
+          <div style="color:var(--text-dim);margin:2px 0;">Gap: <strong>${round2(g.dist)}"</strong></div>
+          <button class="btn btn-sm btn-warn" data-gap-idx="${idx}">Extend &amp; Weld</button>
+        `;
+        div.querySelector("button").addEventListener("click", () => applyGapFix(g));
+        gEl.appendChild(div);
+      });
+    }
+
+    const cEl = document.getElementById("collisionContainer");
+    if (analysis.collisions.length === 0) {
+      cEl.innerHTML = `<span style="color:var(--ok);">✓ No hard mechanical clashes at ${Math.round(motionT * 100)}% motion.</span>`;
+    } else {
+      cEl.innerHTML = analysis.collisions.map(c =>
+        `<div style="color:${c.type === "hard" ? "#f87171" : "#fbbf24"};margin-bottom:4px;">• ${c.msg}</div>`
+      ).join("");
+    }
+
+    const sEl = document.getElementById("stressContainer");
+    if (analysis.stresses.length === 0) {
+      sEl.innerHTML = `<span style="color:var(--ok);">✓ All spans within safe deflection limits at ${loadKg} kg load.</span>`;
+    } else {
+      sEl.innerHTML = analysis.stresses.map(s =>
+        `<div style="color:${s.level === "err" ? "#f87171" : "#fbbf24"};margin-bottom:4px;">• ${s.msg}</div>`
+      ).join("");
+    }
+  }
+
+  function applyGapFix(gap) {
+    const p = parts.find(x => x.id === gap.partId);
+    if (!p) return;
+    // Compute local direction of +X in world space
+    const tr = computePartTransform(p, motionT);
+    const axisX = new THREE.Vector3(1, 0, 0).applyQuaternion(
+      new THREE.Quaternion().setFromRotationMatrix(tr.matrix)
+    ).normalize();
+
+    if (gap.stretchEnd === "B") {
+      const vec = gap.targetPt.clone().sub(tr.endA);
+      const newLen = Math.max(1, vec.dot(axisX));
+      p.len = round2(newLen);
+    } else {
+      // Shift End A toward targetPt along axisX
+      const delta = gap.targetPt.clone().sub(tr.endA);
+      const proj = delta.dot(axisX);
+      const shiftWorld = axisX.clone().multiplyScalar(proj);
+      p.x = round2(p.x + shiftWorld.x);
+      p.y = round2(p.y + shiftWorld.y);
+      p.z = round2(p.z + shiftWorld.z);
+      p.len = round2(Math.max(1, p.len - proj));
+    }
+
+    document.getElementById("scriptEditor").value = serializeToScript(parts);
+    logMsg(`Snapped ${gap.label} (${round2(gap.dist)}") and updated cut length.`, "ok");
+    rebuildMeshes();
+    renderPartsList();
+  }
+
+  function renderBomTab() {
+    const tbody = document.getElementById("bomBody");
+    const groups = {};
+    for (const p of parts) {
+      const m = materials[p.mat] || DEFAULT_MATERIALS.MS_SQ_16G;
+      const key = `${p.mat}|${p.shape}|${p.w}x${p.h}x${p.t}|${round2(p.len)}`;
+      if (!groups[key]) {
+        groups[key] = {
+          label: `${p.mat} (${p.w}×${p.h}×${p.t}")`,
+          len: round2(p.len),
+          qty: 0,
+          wt: 0
+        };
+      }
+      groups[key].qty += 1;
+      groups[key].wt += computePartWeightKg(p);
+    }
+    tbody.innerHTML = Object.values(groups).map(g => `
+      <tr>
+        <td>${g.label}</td>
+        <td>${g.len}"</td>
+        <td>${g.qty}</td>
+        <td>${g.wt.toFixed(1)} kg</td>
+      </tr>
+    `).join("");
+  }
+
+  function renderPartsList() {
+    document.getElementById("partsCount").textContent = parts.length;
+    const pList = document.getElementById("partsList");
+    const jList = document.getElementById("jointsList");
+    pList.innerHTML = "";
+    jList.innerHTML = "";
+
+    for (const p of parts) {
+      const item = document.createElement("div");
+      item.className = `part-item ${p.id === selectedPartId ? "selected" : ""}`;
+      item.innerHTML = `<span><strong>${p.id}</strong> <span style="color:var(--text-dim);">(${round2(p.len)}")</span></span><span class="tag">${p.mat}</span>`;
+      item.addEventListener("click", () => selectPart(p.id));
+      pList.appendChild(item);
+
+      if (p.joint && p.joint.type !== "fixed") {
+        const jItem = document.createElement("div");
+        jItem.className = "part-item";
+        jItem.innerHTML = `<span><strong>${p.id}</strong> · ${p.joint.type.toUpperCase()}</span><span class="tag">${p.joint.closed} → ${p.joint.open}</span>`;
+        jItem.addEventListener("click", () => selectPart(p.id));
+        jList.appendChild(jItem);
+      }
+    }
+  }
+
+  function renderMaterialsTab() {
+    const list = document.getElementById("matCatalogList");
+    list.innerHTML = "";
+    for (const [code, m] of Object.entries(materials)) {
+      const div = document.createElement("div");
+      div.style.cssText = "padding:6px;border-bottom:1px solid var(--border);font-size:11px;";
+      div.innerHTML = `
+        <div><strong>${code}</strong> — ${m.name}</div>
+        <div style="color:var(--text-dim);">ρ=${m.density} kg/m³ · E=${m.E} GPa · σy=${m.yieldMPa} MPa · ${m.behavior}</div>
+      `;
+      list.appendChild(div);
+    }
+
+    // Populate material dropdowns
+    [document.getElementById("mMat"), document.getElementById("inspMat")].forEach(sel => {
+      if (!sel) return;
+      const cur = sel.value;
+      sel.innerHTML = Object.keys(materials).map(k => `<option value="${k}">${k} (${materials[k].name})</option>`).join("");
+      if (cur && materials[cur]) sel.value = cur;
+    });
+  }
+
+  function selectPart(id) {
+    selectedPartId = id;
+    document.getElementById("hudSelected").textContent = id || "None";
+    renderPartsList();
+    rebuildMeshes();
+
+    const p = parts.find(x => x.id === id);
+    if (!p) {
+      document.getElementById("partInspector").style.display = "none";
+      document.getElementById("noSelectionMsg").style.display = "block";
+      return;
+    }
+    document.getElementById("noSelectionMsg").style.display = "none";
+    document.getElementById("partInspector").style.display = "block";
+    document.getElementById("inspPartId").textContent = p.id;
+    document.getElementById("inspMat").value = p.mat;
+    document.getElementById("inspShape").value = p.shape;
+    document.getElementById("inspLen").value = round2(p.len);
+    document.getElementById("inspW").value = round2(p.w);
+    document.getElementById("inspH").value = round2(p.h);
+    document.getElementById("inspT").value = round3(p.t);
+    document.getElementById("rotX").value = round1(p.rx);
+    document.getElementById("rotY").value = round1(p.ry);
+    document.getElementById("rotZ").value = round1(p.rz);
+    document.getElementById("inspJoint").value = p.joint ? p.joint.type : "fixed";
+    document.getElementById("jointClosed").value = p.joint ? p.joint.closed : 0;
+    document.getElementById("jointOpen").value = p.joint ? p.joint.open : 0;
+
+    const tr = computePartTransform(p, motionT);
+    syncInspectorValues(tr);
+  }
+
+  function syncInspectorValues(tr) {
+    if (!tr) return;
+    document.getElementById("endAX").value = round2(tr.endA.x);
+    document.getElementById("endAY").value = round2(tr.endA.y);
+    document.getElementById("endAZ").value = round2(tr.endA.z);
+    document.getElementById("endBX").value = round2(tr.endB.x);
+    document.getElementById("endBY").value = round2(tr.endB.y);
+    document.getElementById("endBZ").value = round2(tr.endB.z);
+  }
+
+  function loadScriptAndBuild(text) {
+    document.getElementById("consoleLog").innerHTML = "";
+    parts = parseScript(text);
+    if (selectedPartId && !parts.some(p => p.id === selectedPartId)) {
+      selectedPartId = null;
+      document.getElementById("hudSelected").textContent = "None";
+      document.getElementById("partInspector").style.display = "none";
+      document.getElementById("noSelectionMsg").style.display = "block";
+    }
+    renderPartsList();
+    rebuildMeshes();
+    logMsg(`Built ${parts.length} structural members.`, "ok");
+  }
+
+  // ---------------- MODAL & COMMAND BAR ----------------
+  function openAddModal(presetType = "pipe") {
+    const idx = parts.length + 1;
+    document.getElementById("mId").value = `${presetType}_${idx}`;
+    if (presetType === "wood") {
+      document.getElementById("mMat").value = "WOOD_BATTEN";
+      document.getElementById("mShape").value = "rect";
+      document.getElementById("mW").value = 1.5;
+      document.getElementById("mH").value = 1.0;
+      document.getElementById("mT").value = 1.0;
+    } else if (presetType === "sheet") {
+      document.getElementById("mMat").value = "PLY_18MM";
+      document.getElementById("mShape").value = "sheet";
+      document.getElementById("mW").value = 24;
+      document.getElementById("mH").value = 0.75;
+      document.getElementById("mT").value = 0.75;
+    } else {
+      document.getElementById("mMat").value = "MS_SQ_16G";
+      document.getElementById("mShape").value = "square";
+      document.getElementById("mW").value = 1.5;
+      document.getElementById("mH").value = 1.5;
+      document.getElementById("mT").value = 0.065;
+    }
+    document.getElementById("mJointType").value = presetType === "hinge" ? "hinge" : "fixed";
+    document.getElementById("mJointFields").style.display = document.getElementById("mJointType").value === "fixed" ? "none" : "grid";
+    document.getElementById("addModal").classList.add("open");
+  }
+
+  function runCommandText(rawCmd) {
+    const cmd = rawCmd.trim().toLowerCase();
+    if (!cmd) return;
+    if (cmd.includes("wood") || cmd.includes("batten")) return openAddModal("wood");
+    if (cmd.includes("sheet") || cmd.includes("ply") || cmd.includes("mdf") || cmd.includes("foam")) return openAddModal("sheet");
+    if (cmd.includes("hinge") || cmd.includes("slide")) return openAddModal("hinge");
+    if (cmd.includes("pipe") || cmd.includes("bar") || cmd.includes("tube") || cmd.includes("add")) return openAddModal("pipe");
+    if (cmd.includes("snap") || cmd.includes("gap") || cmd.includes("fix")) {
+      if (lastGaps.length === 0) {
+        logMsg("No gaps to snap.", "warn");
+      } else {
+        const copy = [...lastGaps];
+        copy.forEach(g => applyGapFix(g));
+      }
+      return;
+    }
+    logMsg(`Command "${rawCmd}" — try 'add pipe', 'add wood', 'add sheet', 'add hinge', or 'snap gaps'.`, "warn");
+  }
+
+  // ---------------- EVENT WIRING ----------------
+  document.querySelectorAll(".tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      const parentTabs = tab.parentElement;
+      const pane = parentTabs.parentElement;
+      parentTabs.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      pane.querySelectorAll(".tab-body").forEach(b => b.classList.remove("active"));
+      tab.classList.add("active");
+      const target = pane.querySelector(`#${tab.dataset.tab}`);
+      if (target) target.classList.add("active");
+    });
+  });
+
+  document.getElementById("presetSelect").addEventListener("change", e => {
+    const txt = PRESETS[e.target.value];
+    if (txt) {
+      document.getElementById("scriptEditor").value = txt;
+      loadScriptAndBuild(txt);
+    }
+  });
+
+  document.getElementById("runScriptBtn").addEventListener("click", () => {
+    loadScriptAndBuild(document.getElementById("scriptEditor").value);
+  });
+
+  document.getElementById("syncFromModelBtn").addEventListener("click", () => {
+    document.getElementById("scriptEditor").value = serializeToScript(parts);
+    logMsg("Script synced from current model.", "ok");
+  });
+
+  document.getElementById("clearScriptBtn").addEventListener("click", () => {
+    document.getElementById("scriptEditor").value = "";
+    loadScriptAndBuild("");
+  });
+
+  document.getElementById("insertSampleLineBtn").addEventListener("click", () => {
+    const ed = document.getElementById("scriptEditor");
+    const line = `PART bar_${parts.length + 1} MAT MS_SQ_16G SHAPE square LEN 24 W 1.5 H 1.5 T 0.065 AT 0,0,0 ROT 0,0,0`;
+    ed.value = (ed.value ? ed.value + "\n" : "") + line;
+    loadScriptAndBuild(ed.value);
+  });
+
+  document.getElementById("openAddModalBtn").addEventListener("click", () => openAddModal("pipe"));
+  document.getElementById("closeModalBtn").addEventListener("click", () => document.getElementById("addModal").classList.remove("open"));
+  document.getElementById("cancelModalBtn").addEventListener("click", () => document.getElementById("addModal").classList.remove("open"));
+  document.getElementById("mJointType").addEventListener("change", e => {
+    document.getElementById("mJointFields").style.display = e.target.value === "fixed" ? "none" : "grid";
+  });
+
+  document.getElementById("confirmAddModalBtn").addEventListener("click", () => {
+    const jt = document.getElementById("mJointType").value;
+    const newPart = {
+      id: document.getElementById("mId").value.trim() || `part_${parts.length + 1}`,
+      mat: document.getElementById("mMat").value,
+      shape: document.getElementById("mShape").value,
+      len: parseFloat(document.getElementById("mLen").value) || 24,
+      w: parseFloat(document.getElementById("mW").value) || 1.5,
+      h: parseFloat(document.getElementById("mH").value) || 1.5,
+      t: parseFloat(document.getElementById("mT").value) || 0.065,
+      x: parseFloat(document.getElementById("mX").value) || 0,
+      y: parseFloat(document.getElementById("mY").value) || 0,
+      z: parseFloat(document.getElementById("mZ").value) || 0,
+      rx: parseFloat(document.getElementById("mRx").value) || 0,
+      ry: parseFloat(document.getElementById("mRy").value) || 0,
+      rz: parseFloat(document.getElementById("mRz").value) || 0,
+      joint: {
+        type: jt,
+        closed: parseFloat(document.getElementById("mClosed").value) || 0,
+        open: parseFloat(document.getElementById("mOpen").value) || 90
+      }
+    };
+    parts.push(newPart);
+    document.getElementById("scriptEditor").value = serializeToScript(parts);
+    document.getElementById("addModal").classList.remove("open");
+    selectPart(newPart.id);
+    logMsg(`Added ${newPart.id} via Guided Modal.`, "ok");
+  });
+
+  document.getElementById("cmdRunBtn").addEventListener("click", () => runCommandText(document.getElementById("cmdInput").value));
+  document.getElementById("cmdInput").addEventListener("keydown", e => {
+    if (e.key === "Enter") runCommandText(e.target.value);
+  });
+
+  // Inspector actions
+  document.getElementById("applyInspectorBtn").addEventListener("click", () => {
+    const p = parts.find(x => x.id === selectedPartId);
+    if (!p) return;
+    p.mat = document.getElementById("inspMat").value;
+    p.shape = document.getElementById("inspShape").value;
+    p.len = Math.max(0.5, parseFloat(document.getElementById("inspLen").value) || p.len);
+    p.w = Math.max(0.2, parseFloat(document.getElementById("inspW").value) || p.w);
+    p.h = Math.max(0.2, parseFloat(document.getElementById("inspH").value) || p.h);
+    p.t = Math.max(0.02, parseFloat(document.getElementById("inspT").value) || p.t);
+    p.rx = parseFloat(document.getElementById("rotX").value) || 0;
+    p.ry = parseFloat(document.getElementById("rotY").value) || 0;
+    p.rz = parseFloat(document.getElementById("rotZ").value) || 0;
+    const jType = document.getElementById("inspJoint").value;
+    p.joint = {
+      type: jType,
+      closed: parseFloat(document.getElementById("jointClosed").value) || 0,
+      open: parseFloat(document.getElementById("jointOpen").value) || 0
+    };
+    document.getElementById("scriptEditor").value = serializeToScript(parts);
+    rebuildMeshes();
+    renderPartsList();
+  });
+
+  document.getElementById("applyEndABtn").addEventListener("click", () => {
+    const p = parts.find(x => x.id === selectedPartId);
+    if (!p) return;
+    p.x = parseFloat(document.getElementById("endAX").value) || 0;
+    p.y = parseFloat(document.getElementById("endAY").value) || 0;
+    p.z = parseFloat(document.getElementById("endAZ").value) || 0;
+    document.getElementById("scriptEditor").value = serializeToScript(parts);
+    rebuildMeshes();
+  });
+
+  document.getElementById("stretchToEndBBtn").addEventListener("click", () => {
+    const p = parts.find(x => x.id === selectedPartId);
+    if (!p) return;
+    const target = new THREE.Vector3(
+      parseFloat(document.getElementById("endBX").value) || 0,
+      parseFloat(document.getElementById("endBY").value) || 0,
+      parseFloat(document.getElementById("endBZ").value) || 0
+    );
+    const start = new THREE.Vector3(p.x, p.y, p.z);
+    p.len = Math.max(0.5, round2(target.distanceTo(start)));
+    document.getElementById("inspLen").value = p.len;
+    document.getElementById("scriptEditor").value = serializeToScript(parts);
+    rebuildMeshes();
+  });
+
+  document.getElementById("aimRotToEndBBtn").addEventListener("click", () => {
+    const p = parts.find(x => x.id === selectedPartId);
+    if (!p) return;
+    const target = new THREE.Vector3(
+      parseFloat(document.getElementById("endBX").value) || 0,
+      parseFloat(document.getElementById("endBY").value) || 0,
+      parseFloat(document.getElementById("endBZ").value) || 0
+    );
+    const start = new THREE.Vector3(p.x, p.y, p.z);
+    const dir = target.sub(start);
+    if (dir.length() < 0.01) return;
+    const len = round2(dir.length());
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir.clone().normalize());
+    const e = new THREE.Euler().setFromQuaternion(q, "XYZ");
+    p.len = len;
+    p.rx = round1(THREE.MathUtils.radToDeg(e.x));
+    p.ry = round1(THREE.MathUtils.radToDeg(e.y));
+    p.rz = round1(THREE.MathUtils.radToDeg(e.z));
+    document.getElementById("scriptEditor").value = serializeToScript(parts);
+    selectPart(p.id);
+  });
+
+  document.getElementById("deletePartBtn").addEventListener("click", () => {
+    if (!selectedPartId) return;
+    parts = parts.filter(x => x.id !== selectedPartId);
+    selectedPartId = null;
+    document.getElementById("scriptEditor").value = serializeToScript(parts);
+    selectPart(null);
+    renderPartsList();
+    rebuildMeshes();
+  });
+
+  document.getElementById("autoFixAllGapsBtn").addEventListener("click", () => {
+    const copy = [...lastGaps];
+    copy.forEach(g => applyGapFix(g));
+  });
+
+  document.getElementById("copyBomBtn").addEventListener("click", () => {
+    const rows = Array.from(document.querySelectorAll("#bomBody tr")).map(tr =>
+      Array.from(tr.children).map(td => td.textContent).join(" | ")
+    ).join("\n");
+    navigator.clipboard?.writeText(rows);
+    logMsg("Copied cut-list to clipboard.", "ok");
+  });
+
+  // Materials tab
+  document.getElementById("addMatBtn").addEventListener("click", () => {
+    const code = (document.getElementById("newMatCode").value || "").trim().toUpperCase().replace(/\s+/g, "_");
+    if (!code) return;
+    materials[code] = {
+      name: document.getElementById("newMatName").value.trim() || code,
+      density: parseFloat(document.getElementById("newMatDensity").value) || 2700,
+      E: parseFloat(document.getElementById("newMatE").value) || 69,
+      yieldMPa: parseFloat(document.getElementById("newMatYield").value) || 200,
+      behavior: document.getElementById("newMatBehavior").value,
+      color: 0x94a3b8
+    };
+    renderMaterialsTab();
+    logMsg(`Added material ${code}.`, "ok");
+  });
+
+  // JSON Import / Export
+  document.getElementById("exportJsonBtn").addEventListener("click", () => {
+    const payload = JSON.stringify({ materials, parts, motionT, loadKg }, null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "kinemacraft_blueprint.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  document.getElementById("importJsonInput").addEventListener("change", e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const data = JSON.parse(ev.target.result);
+        if (data.materials) materials = { ...materials, ...data.materials };
+        if (Array.isArray(data.parts)) {
+          parts = data.parts;
+          document.getElementById("scriptEditor").value = serializeToScript(parts);
+        }
+        renderMaterialsTab();
+        renderPartsList();
+        rebuildMeshes();
+        logMsg(`Imported JSON from ${file.name}.`, "ok");
+      } catch (err) {
+        logMsg(`JSON Import error: ${err.message}`, "err");
+      }
+    };
+    reader.readAsText(file);
+  });
+
+  // Motion & Load controls
+  const motionSlider = document.getElementById("motionSlider");
+  motionSlider.addEventListener("input", e => {
+    motionT = parseInt(e.target.value, 10) / 100;
+    document.getElementById("motionPctLabel").textContent = `${e.target.value}%`;
+    updateMotionAndChecks();
+  });
+
+  document.getElementById("loadSlider").addEventListener("input", e => {
+    loadKg = parseInt(e.target.value, 10) || 0;
+    document.getElementById("loadLabel").textContent = `${loadKg} kg`;
+    updateMotionAndChecks();
+  });
+
+  document.getElementById("playBtn").addEventListener("click", () => {
+    isPlaying = !isPlaying;
+    document.getElementById("playBtn").textContent = isPlaying ? "⏸ Pause" : "▶ Play";
+  });
+
+  document.getElementById("xrayToggle").addEventListener("change", rebuildMeshes);
+  document.getElementById("showEndpointsToggle").addEventListener("change", updateMotionAndChecks);
+
+  // Raycast selection on 3D canvas
+  canvas.addEventListener("pointerdown", e => {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(assemblyGroup.children, false);
+    if (hits.length > 0 && hits[0].object.userData.partId) {
+      selectPart(hits[0].object.userData.partId);
+    }
+  });
+
+  // Resize & Animate loop
+  function resizeViewport() {
+    const parent = canvas.parentElement;
+    if (!parent) return;
+    const w = parent.clientWidth;
+    const h = parent.clientHeight;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  }
+  window.addEventListener("resize", resizeViewport);
+
+  let dir = 1;
+  function animate() {
+    requestAnimationFrame(animate);
+    if (isPlaying) {
+      motionT += 0.008 * dir;
+      if (motionT >= 1) { motionT = 1; dir = -1; }
+      else if (motionT <= 0) { motionT = 0; dir = 1; }
+      motionSlider.value = Math.round(motionT * 100);
+      document.getElementById("motionPctLabel").textContent = `${motionSlider.value}%`;
+      updateMotionAndChecks();
+    }
+    controls.update();
+    renderer.render(scene, camera);
+  }
+
+  // Boot
+  renderMaterialsTab();
+  const initialScript = PRESETS.wall_desk;
+  document.getElementById("scriptEditor").value = initialScript;
+  resizeViewport();
+  loadScriptAndBuild(initialScript);
+  animate();
+})();
+</script>
+</body>
+</html>
