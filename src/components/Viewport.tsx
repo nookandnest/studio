@@ -1,3 +1,5 @@
+
+import { useEffect, useRef } from "react";
 import { Canvas } from "@react-three/fiber";
 import {
   Grid,
@@ -6,30 +8,103 @@ import {
   GizmoHelper,
   GizmoViewport,
 } from "@react-three/drei";
-import { Suspense, useRef } from "react";
 import * as THREE from "three";
-import { FurniturePart, useEditorStore } from "../store/editorStore";
+import {
+  FurniturePart,
+  useEditorStore,
+} from "../store/editorStore";
 
-function SteelMember({ part }: { part: FurniturePart }) {
+type OrbitControlsHandle = {
+  enabled: boolean;
+};
+
+function SteelMember({
+  part,
+  orbitRef,
+}: {
+  part: FurniturePart;
+  orbitRef: React.RefObject<OrbitControlsHandle | null>;
+}) {
+  const groupRef = useRef<THREE.Group>(null);
+  const transformRef = useRef<any>(null);
+
   const selectedId = useEditorStore((state) => state.selectedId);
   const selectPart = useEditorStore((state) => state.selectPart);
   const updatePart = useEditorStore((state) => state.updatePart);
   const mode = useEditorStore((state) => state.transformMode);
 
-  const groupRef = useRef<THREE.Group>(null);
   const selected = selectedId === part.id;
 
-  const geometry = (
+  // Commit the actual Three.js object's transform to the model.
+  const commitTransform = () => {
+    const object = groupRef.current;
+    if (!object) return;
+
+    updatePart(part.id, {
+      position: [
+        object.position.x,
+        object.position.y,
+        object.position.z,
+      ],
+      rotation: [
+        object.rotation.x,
+        object.rotation.y,
+        object.rotation.z,
+      ],
+    });
+  };
+
+  // Listen to the real TransformControls lifecycle.
+  useEffect(() => {
+    if (!selected) return;
+
+    const controls = transformRef.current;
+    if (!controls) return;
+
+    const handleMouseUp = () => {
+      commitTransform();
+    };
+
+    const handleDraggingChanged = (event: { value: boolean }) => {
+      if (orbitRef.current) {
+        orbitRef.current.enabled = !event.value;
+      }
+    };
+
+    controls.addEventListener("mouseUp", handleMouseUp);
+    controls.addEventListener(
+      "dragging-changed",
+      handleDraggingChanged
+    );
+
+    return () => {
+      controls.removeEventListener("mouseUp", handleMouseUp);
+      controls.removeEventListener(
+        "dragging-changed",
+        handleDraggingChanged
+      );
+
+      if (orbitRef.current) {
+        orbitRef.current.enabled = true;
+      }
+    };
+  }, [selected, part.id, updatePart, orbitRef]);
+
+  const member = (
     <group
       ref={groupRef}
       position={part.position}
       rotation={part.rotation}
-      onClick={(event) => {
-        event.stopPropagation();
-        selectPart(part.id);
-      }}
+      userData={{ partId: part.id }}
     >
-      <mesh castShadow receiveShadow>
+      <mesh
+        castShadow
+        receiveShadow
+        onClick={(event) => {
+          event.stopPropagation();
+          selectPart(part.id);
+        }}
+      >
         <boxGeometry
           args={[
             part.length / 1000,
@@ -44,7 +119,7 @@ function SteelMember({ part }: { part: FurniturePart }) {
         />
       </mesh>
 
-      <lineSegments>
+      <lineSegments raycast={() => null}>
         <edgesGeometry
           args={[
             new THREE.BoxGeometry(
@@ -54,35 +129,22 @@ function SteelMember({ part }: { part: FurniturePart }) {
             ),
           ]}
         />
-        <lineBasicMaterial color={selected ? "#ffd18a" : "#48515b"} />
+        <lineBasicMaterial
+          color={selected ? "#ffd18a" : "#48515b"}
+        />
       </lineSegments>
     </group>
   );
 
-  if (!selected) return geometry;
+  if (!selected) return member;
 
   return (
     <TransformControls
+      ref={transformRef}
       mode={mode}
-      onMouseUp={() => {
-        const object = groupRef.current;
-        if (!object) return;
-
-        updatePart(part.id, {
-          position: [
-            object.position.x,
-            object.position.y,
-            object.position.z,
-          ],
-          rotation: [
-            object.rotation.x,
-            object.rotation.y,
-            object.rotation.z,
-          ],
-        });
-      }}
+      size={0.85}
     >
-      {geometry}
+      {member}
     </TransformControls>
   );
 }
@@ -91,11 +153,14 @@ function Scene() {
   const parts = useEditorStore((state) => state.parts);
   const selectPart = useEditorStore((state) => state.selectPart);
 
+  const orbitRef = useRef<any>(null);
+
   return (
     <>
       <color attach="background" args={["#171a20"]} />
 
       <ambientLight intensity={0.75} />
+
       <directionalLight
         position={[5, 8, 5]}
         intensity={2}
@@ -118,20 +183,15 @@ function Scene() {
       <axesHelper args={[1.5]} />
 
       {parts.map((part) => (
-        <SteelMember key={part.id} part={part} />
+        <SteelMember
+          key={part.id}
+          part={part}
+          orbitRef={orbitRef}
+        />
       ))}
 
-      <mesh
-        visible={false}
-        onClick={() => selectPart(null)}
-        position={[0, -0.01, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-      >
-        <planeGeometry args={[100, 100]} />
-        <meshBasicMaterial />
-      </mesh>
-
       <OrbitControls
+        ref={orbitRef}
         makeDefault
         enableDamping
         dampingFactor={0.08}
@@ -148,6 +208,16 @@ function Scene() {
           labelColor="white"
         />
       </GizmoHelper>
+
+      {/* Click empty viewport space to deselect. */}
+      <mesh
+        visible={false}
+        position={[0, -100, 0]}
+        onClick={() => selectPart(null)}
+      >
+        <planeGeometry args={[1000, 1000]} />
+        <meshBasicMaterial />
+      </mesh>
     </>
   );
 }
@@ -157,12 +227,17 @@ export default function Viewport() {
     <div className="viewport">
       <Canvas
         shadows
-        camera={{ position: [4, 3, 5], fov: 45, near: 0.1, far: 1000 }}
-        onPointerMissed={() => useEditorStore.getState().selectPart(null)}
+        camera={{
+          position: [4, 3, 5],
+          fov: 45,
+          near: 0.1,
+          far: 1000,
+        }}
+        onPointerMissed={() =>
+          useEditorStore.getState().selectPart(null)
+        }
       >
-        <Suspense fallback={null}>
-          <Scene />
-        </Suspense>
+        <Scene />
       </Canvas>
 
       <div className="viewport-label">
@@ -170,7 +245,9 @@ export default function Viewport() {
         3D WORKSPACE
       </div>
 
-      <div className="viewport-units">Units: millimetres</div>
+      <div className="viewport-units">
+        Units: millimetres
+      </div>
     </div>
   );
 }
