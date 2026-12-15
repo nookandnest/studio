@@ -1,5 +1,5 @@
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Canvas } from "@react-three/fiber";
 import {
   Grid,
@@ -13,6 +13,65 @@ import {
   FurniturePart,
   useEditorStore,
 } from "../store/editorStore";
+
+function createProfileGeometry(part: FurniturePart) {
+  const width = Math.max(1, part.width) / 1000;
+  const height = Math.max(1, part.height) / 1000;
+  const length = Math.max(1, part.length) / 1000;
+
+  const maxThickness = Math.min(width, height) * 499;
+  const thickness =
+    Math.min(Math.max(0.1, part.wallThickness), maxThickness) / 1000;
+
+  const shape = new THREE.Shape();
+
+  if (part.profileType === "CHS") {
+    const radius = Math.min(width, height) / 2;
+    const innerRadius = Math.max(0.001, radius - thickness);
+
+    shape.absarc(0, 0, radius, 0, Math.PI * 2, false);
+
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, innerRadius, 0, Math.PI * 2, true);
+    shape.holes.push(hole);
+  } else {
+    const halfW = width / 2;
+    const halfH = height / 2;
+
+    const innerW = Math.max(0.001, halfW - thickness);
+    const innerH = Math.max(0.001, halfH - thickness);
+
+    shape.moveTo(-halfW, -halfH);
+    shape.lineTo(halfW, -halfH);
+    shape.lineTo(halfW, halfH);
+    shape.lineTo(-halfW, halfH);
+    shape.closePath();
+
+    const hole = new THREE.Path();
+    hole.moveTo(-innerW, -innerH);
+    hole.lineTo(-innerW, innerH);
+    hole.lineTo(innerW, innerH);
+    hole.lineTo(innerW, -innerH);
+    hole.closePath();
+
+    shape.holes.push(hole);
+  }
+
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: length,
+    bevelEnabled: false,
+    curveSegments: 32,
+    steps: 1,
+  });
+
+  // Centre the member along its length and orient its
+  // longitudinal axis along world X.
+  geometry.translate(0, 0, -length / 2);
+  geometry.rotateY(Math.PI / 2);
+  geometry.computeVertexNormals();
+
+  return geometry;
+}
 
 type OrbitControlsHandle = {
   enabled: boolean;
@@ -28,17 +87,53 @@ function SteelMember({
   const groupRef = useRef<THREE.Group>(null);
   const transformRef = useRef<any>(null);
 
-  const selectedId = useEditorStore((state) => state.selectedId);
+  const selected = useEditorStore(
+    (state) => state.selectedId === part.id
+  );
+
   const selectPart = useEditorStore((state) => state.selectPart);
   const updatePart = useEditorStore((state) => state.updatePart);
   const mode = useEditorStore((state) => state.transformMode);
+  const gridSnap = useEditorStore((state) => state.gridSnap);
+  const snapIncrement = useEditorStore((state) => state.snapIncrement);
 
-  const selected = selectedId === part.id;
+  const geometry = useMemo(
+    () => createProfileGeometry(part),
+    [
+      part.profileType,
+      part.length,
+      part.width,
+      part.height,
+      part.wallThickness,
+    ]
+  );
 
-  // Commit the actual Three.js object's transform to the model.
+  const edges = useMemo(
+    () => new THREE.EdgesGeometry(geometry, 25),
+    [geometry]
+  );
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+      edges.dispose();
+    };
+  }, [geometry, edges]);
+
   const commitTransform = () => {
     const object = groupRef.current;
     if (!object) return;
+
+    if (gridSnap && mode === "translate") {
+      const snap = (value: number) =>
+        Math.round(value / snapIncrement) * snapIncrement;
+
+      object.position.set(
+        snap(object.position.x),
+        snap(object.position.y),
+        snap(object.position.z)
+      );
+    }
 
     updatePart(part.id, {
       position: [
@@ -54,12 +149,13 @@ function SteelMember({
     });
   };
 
-  // Listen to the real TransformControls lifecycle.
   useEffect(() => {
     if (!selected) return;
 
     const controls = transformRef.current;
     if (!controls) return;
+
+    const handleObjectChange = () => commitTransform();
 
     const handleMouseUp = () => {
       commitTransform();
@@ -71,6 +167,7 @@ function SteelMember({
       }
     };
 
+    controls.addEventListener("objectChange", handleObjectChange);
     controls.addEventListener("mouseUp", handleMouseUp);
     controls.addEventListener(
       "dragging-changed",
@@ -78,6 +175,7 @@ function SteelMember({
     );
 
     return () => {
+      controls.removeEventListener("objectChange", handleObjectChange);
       controls.removeEventListener("mouseUp", handleMouseUp);
       controls.removeEventListener(
         "dragging-changed",
@@ -88,7 +186,15 @@ function SteelMember({
         orbitRef.current.enabled = true;
       }
     };
-  }, [selected, part.id, updatePart, orbitRef]);
+  }, [
+    selected,
+    part.id,
+    updatePart,
+    orbitRef,
+    gridSnap,
+    snapIncrement,
+    mode,
+  ]);
 
   const member = (
     <group
@@ -98,37 +204,23 @@ function SteelMember({
       userData={{ partId: part.id }}
     >
       <mesh
+        geometry={geometry}
         castShadow
         receiveShadow
-        onClick={(event) => {
+        onPointerDown={(event) => {
           event.stopPropagation();
           selectPart(part.id);
         }}
       >
-        <boxGeometry
-          args={[
-            part.length / 1000,
-            part.height / 1000,
-            part.width / 1000,
-          ]}
-        />
         <meshStandardMaterial
           color={selected ? "#e5a94b" : "#89949f"}
           metalness={0.78}
           roughness={0.32}
+          side={THREE.DoubleSide}
         />
       </mesh>
 
-      <lineSegments raycast={() => null}>
-        <edgesGeometry
-          args={[
-            new THREE.BoxGeometry(
-              part.length / 1000,
-              part.height / 1000,
-              part.width / 1000
-            ),
-          ]}
-        />
+      <lineSegments geometry={edges} raycast={() => null}>
         <lineBasicMaterial
           color={selected ? "#ffd18a" : "#48515b"}
         />
@@ -152,7 +244,6 @@ function SteelMember({
 function Scene() {
   const parts = useEditorStore((state) => state.parts);
   const selectPart = useEditorStore((state) => state.selectPart);
-
   const orbitRef = useRef<any>(null);
 
   return (
@@ -208,16 +299,6 @@ function Scene() {
           labelColor="white"
         />
       </GizmoHelper>
-
-      {/* Click empty viewport space to deselect. */}
-      <mesh
-        visible={false}
-        position={[0, -100, 0]}
-        onClick={() => selectPart(null)}
-      >
-        <planeGeometry args={[1000, 1000]} />
-        <meshBasicMaterial />
-      </mesh>
     </>
   );
 }
