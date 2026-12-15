@@ -396,23 +396,24 @@ button {
   color: #a5adba;
   font-size: 11px;
 }
-.property-field input {
+
+.property-field input,
 .property-field select {
   min-width: 0;
   width: 100%;
   height: 27px;
-@@ -468,80 +9,24 @@ button {
+  border: 1px solid #343a45;
   border-radius: 4px;
   background: #15181e;
   color: #e1e5eb;
-  font-family: "DM Mono", monospace;
   font-family: "DM Sans", sans-serif;
   font-size: 10px;
 }
 
-.property-field input:focus {
+.property-field input:focus,
 .property-field select:focus {
   border-color: #987342;
+  outline: none;
 }
 
 .property-field.stacked {
@@ -422,6 +423,7 @@ button {
   gap: 6px;
   margin-bottom: 10px;
 }
+
 .info-row {
   display: flex;
   justify-content: space-between;
@@ -430,11 +432,13 @@ button {
   color: #9da6b3;
   font-size: 11px;
 }
+
 .info-row strong {
   color: #d7dce4;
   font-weight: 500;
   font-size: 10px;
 }
+
 .empty-properties {
   flex: 1;
   min-height: 200px;
@@ -446,15 +450,18 @@ button {
   padding: 20px;
   color: #717b89;
 }
+
 .empty-properties p {
   color: #c5ccd6;
   font-size: 12px;
   margin: 13px 0 5px;
 }
+
 .empty-properties span {
   font-size: 10px;
   line-height: 1.7;
 }
+
 .delete-button {
   display: flex;
   align-items: center;
@@ -468,8 +475,11 @@ button {
   color: #e18b91;
   font-size: 11px;
 }
+
 .delete-button:hover {
   background: #3a252b;
+}
+
 .left-panel-footer {
   width: 100%;
   border-left: 0;
@@ -480,11 +490,12 @@ button {
   text-align: left;
 }
 
+.left-panel-footer:hover {
+  background: #222630;
+}
+
 @media (max-width: 1100px) {
   .workspace {
     grid-template-columns: 195px minmax(350px, 1fr) 230px;
-  }
-.left-panel-footer:hover {
-  background: #222630;
   }
 }
