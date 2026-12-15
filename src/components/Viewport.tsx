@@ -243,7 +243,6 @@ function SteelMember({
 
 function Scene() {
   const parts = useEditorStore((state) => state.parts);
-  const selectPart = useEditorStore((state) => state.selectPart);
   const orbitRef = useRef<any>(null);
 
   return (
