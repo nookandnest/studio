@@ -1,9 +1,9 @@
+
 import {
   Box,
   ChevronDown,
   ChevronRight,
   CircleHelp,
-  Crosshair,
   Cuboid,
   FilePlus2,
   FolderOpen,
@@ -14,13 +14,15 @@ import {
   Save,
   Settings2,
   Trash2,
+  Scaling,
 } from "lucide-react";
-import Viewport from "./components/Viewport";
-import { FurniturePart, useEditorStore } from "./store/editorStore";
 
-function formatPosition(value: number) {
-  return Math.round(value * 1000);
-}
+import Viewport from "./components/Viewport";
+import {
+  FurniturePart,
+  ProfileType,
+  useEditorStore,
+} from "./store/editorStore";
 
 function PropertyField({
   label,
@@ -43,7 +45,7 @@ function PropertyField({
   );
 }
 
-function PropertiesPanel({ part }: { part: FurniturePart | undefined }) {
+function PropertiesPanel({ part }: { part?: FurniturePart }) {
   const updatePart = useEditorStore((state) => state.updatePart);
 
   if (!part) {
@@ -69,10 +71,24 @@ function PropertiesPanel({ part }: { part: FurniturePart | undefined }) {
     updatePart(part.id, { [key]: Math.max(1, value) });
   };
 
+  const changeProfile = (profileType: ProfileType) => {
+    const profileNames: Record<ProfileType, string> = {
+      SHS: "Square Hollow Section",
+      RHS: "Rectangular Hollow Section",
+      CHS: "Circular Hollow Section",
+    };
+
+    updatePart(part.id, {
+      profileType,
+      profile: profileNames[profileType],
+    });
+  };
+
   return (
     <div className="properties-content">
       <div className="property-section">
         <div className="section-heading">IDENTITY</div>
+
         <label className="property-field stacked">
           <span>Name</span>
           <input
@@ -82,43 +98,87 @@ function PropertiesPanel({ part }: { part: FurniturePart | undefined }) {
             }
           />
         </label>
+
         <div className="info-row">
           <span>Material</span>
-          <strong>{part.material}</strong>
+          <strong>MS Steel</strong>
         </div>
-        <div className="info-row">
+
+        <label className="property-field">
           <span>Profile</span>
-          <strong>{part.profile}</strong>
-        </div>
+          <select
+            value={part.profileType}
+            onChange={(event) =>
+              changeProfile(event.target.value as ProfileType)
+            }
+          >
+            <option value="SHS">SHS</option>
+            <option value="RHS">RHS</option>
+            <option value="CHS">CHS</option>
+          </select>
+        </label>
       </div>
 
       <div className="property-section">
         <div className="section-heading">DIMENSIONS · MM</div>
+
         <PropertyField
           label="Length"
           value={part.length}
           onChange={(v) => updateDimension("length", v)}
         />
+
         <PropertyField
-          label="Width"
+          label="Width / OD"
           value={part.width}
           onChange={(v) => updateDimension("width", v)}
         />
+
         <PropertyField
           label="Height"
           value={part.height}
           onChange={(v) => updateDimension("height", v)}
         />
+
+        <PropertyField
+          label="Wall"
+          value={part.wallThickness}
+          onChange={(v) =>
+            updatePart(part.id, {
+              wallThickness: Math.max(0.1, v),
+            })
+          }
+        />
       </div>
 
       <div className="property-section">
         <div className="section-heading">POSITION · MM</div>
+
         {(["X", "Y", "Z"] as const).map((axis, index) => (
           <PropertyField
             key={axis}
             label={axis}
-            value={formatPosition(part.position[index])}
+            value={Math.round(part.position[index] * 1000)}
             onChange={(v) => updatePosition(index, v)}
+          />
+        ))}
+      </div>
+
+      <div className="property-section">
+        <div className="section-heading">ROTATION · DEG</div>
+
+        {(["X", "Y", "Z"] as const).map((axis, index) => (
+          <PropertyField
+            key={axis}
+            label={axis}
+            value={Math.round(
+              (part.rotation[index] * 180) / Math.PI
+            )}
+            onChange={(v) => {
+              const rotation = [...part.rotation] as FurniturePart["rotation"];
+              rotation[index] = (v * Math.PI) / 180;
+              updatePart(part.id, { rotation });
+            }}
           />
         ))}
       </div>
@@ -130,13 +190,18 @@ export default function App() {
   const parts = useEditorStore((state) => state.parts);
   const selectedId = useEditorStore((state) => state.selectedId);
   const selectedPart = parts.find((part) => part.id === selectedId);
+
   const addSteelMember = useEditorStore((state) => state.addSteelMember);
   const selectPart = useEditorStore((state) => state.selectPart);
   const removePart = useEditorStore((state) => state.removePart);
+
   const mode = useEditorStore((state) => state.transformMode);
   const setTransformMode = useEditorStore(
     (state) => state.setTransformMode
   );
+
+  const gridSnap = useEditorStore((state) => state.gridSnap);
+  const setGridSnap = useEditorStore((state) => state.setGridSnap);
 
   return (
     <main className="app-shell">
@@ -217,11 +282,16 @@ export default function App() {
             )}
           </div>
 
-          <div className="left-panel-footer">
+          <button
+            className="left-panel-footer"
+            onClick={() => setGridSnap(!gridSnap)}
+          >
             <Grid3X3 size={14} />
             <span>Grid snapping</span>
-            <span className="status-pill">OFF</span>
-          </div>
+            <span className="status-pill">
+              {gridSnap ? "ON" : "OFF"}
+            </span>
+          </button>
         </aside>
 
         <section className="center-panel">
@@ -234,6 +304,7 @@ export default function App() {
               >
                 <Move3D size={17} />
               </button>
+
               <button
                 className={mode === "rotate" ? "tool active" : "tool"}
                 onClick={() => setTransformMode("rotate")}
@@ -241,16 +312,19 @@ export default function App() {
               >
                 <Rotate3D size={17} />
               </button>
+
+              <button
+                className={mode === "scale" ? "tool active" : "tool"}
+                onClick={() => setTransformMode("scale")}
+                title="Scale"
+              >
+                <Scaling size={17} />
+              </button>
             </div>
 
             <div className="toolbar-separator" />
 
-            <button className="toolbar-label">
-              <Crosshair size={15} /> Select
-            </button>
-
             <div className="toolbar-spacer" />
-
             <span className="viewport-mode">PERSPECTIVE</span>
           </div>
 
